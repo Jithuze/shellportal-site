@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShellPortal, an SSH terminal for Ubuntu</title>
+<meta name="description" content="An SSH terminal for Ubuntu with saved client profiles, SFTP, port forwarding and auto-reconnect.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="fonts/red-hat-text-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: "Red Hat Text"; src: url(fonts/red-hat-text-latin-wght-normal.woff2) format("woff2"); font-weight: 300 700; font-display: swap; }
+@font-face { font-family: "Red Hat Mono"; src: url(fonts/red-hat-mono-latin-wght-normal.woff2) format("woff2"); font-weight: 300 700; font-display: swap; }
+:root {
+  --bg: #e9eff0; --panel: #fff; --ink: #12242d; --dim: #475d67; --line: #c3d0d5;
+  --amber: #f2b04a; --green: #2f9e44; --violet: #8250df; --blue: #1f7ad1; --wash: 34%;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0d1a21; --panel: #152730; --ink: #dde9ec; --dim: #9ab0b9; --line: #2a424d; --green: #3fb950; --violet: #a371f7; --blue: #58a6ff; --wash: 38%; }
+}
+@property --client { syntax: "<color>"; inherits: true; initial-value: #2f9e44; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  --client: var(--green); transition: --client .45s ease;
+  margin: 0; color: var(--ink); font: 400 17px/1.6 "Red Hat Text", system-ui, sans-serif;
+  background: linear-gradient(to bottom, color-mix(in oklab, var(--client) var(--wash), var(--bg)), var(--bg) 640px) no-repeat var(--bg);
+}
+body[data-client="violet"] { --client: var(--violet); }
+body[data-client="blue"] { --client: var(--blue); }
+.wrap { width: min(1160px, 100% - 40px); margin-inline: auto; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; border-radius: 6px; }
+code, kbd, .addr { font-family: "Red Hat Mono", ui-monospace, monospace; }
+h1, h2, h3, p, ol, ul, dl, dd, figure { margin: 0; }
+h1, h2 { text-wrap: balance; letter-spacing: -.022em; }
+h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); line-height: 1.2; font-weight: 600; }
+
+.brand { display: flex; align-items: center; gap: 10px; padding: 26px 0; font-weight: 600; font-size: 1.1rem; }
+.brand img { width: 32px; height: 32px; }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 32px 64px; align-items: center; padding: 44px 0 76px; }
+h1 { font-size: clamp(2.4rem, 5.2vw, 4.1rem); line-height: 1.04; font-weight: 600; }
+.lead { margin: 22px 0 30px; max-width: 34em; font-size: 1.14rem; }
+.button {
+  display: inline-block; padding: 14px 26px; border-radius: 10px; background: var(--amber); color: #12242d;
+  font-weight: 600; font-size: 1.08rem; text-decoration: none;
+}
+.button:hover { background: #ffc263; }
+.facts { margin-top: 14px; font-size: .95rem; }
+
+.finder { overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+.finder label { display: block; padding: 14px 20px 0; font-size: .9rem; color: var(--dim); }
+.finder input { width: 100%; padding: 6px 20px 14px; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; font-size: 1.25rem; outline: none; caret-color: var(--amber); }
+.finder:focus-within { border-color: var(--client); }
+.finder ul { height: 300px; padding: 8px; list-style: none; overflow-y: auto; }
+.finder li { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 9px; cursor: pointer; }
+.finder li[aria-selected="true"] { background: color-mix(in oklab, var(--c) 17%, transparent); }
+.finder .tag { padding: 1px 9px; border-radius: 6px; font-size: .88rem; font-weight: 500; white-space: nowrap; background: color-mix(in oklab, var(--c) 22%, transparent); }
+.finder .addr { margin-left: auto; font-size: .82rem; color: var(--dim); }
+.finder .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.finder .none { cursor: default; color: var(--dim); }
+.finder .opens { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 10px 20px; border-top: 1px solid var(--line); font-size: .9rem; color: var(--dim); }
+.finder .opens { white-space: nowrap; }
+.finder .tab { position: relative; padding: 5px 14px 5px 16px; border-radius: 9px; font-size: .95rem; color: var(--ink); background: color-mix(in oklab, var(--ink) 9%, transparent); }
+.finder .tab::before { content: ""; position: absolute; left: 6px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--client); }
+.finder .tab span { font-size: .85rem; color: var(--dim); }
+.c-green { --c: var(--green); } .c-violet { --c: var(--violet); } .c-blue { --c: var(--blue); }
+
+figure img, .feature img { display: block; width: 100%; height: auto; border-radius: 12px; }
+figcaption { margin-top: 14px; max-width: 44em; color: var(--dim); }
+.feature { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr); gap: 24px 64px; align-items: start; padding-top: 104px; }
+.feature .pair { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 24px; }
+.feature p { margin-top: 14px; color: var(--dim); }
+
+.more { padding-top: 104px; }
+.more dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 30px 56px; margin-top: 30px; }
+.more dt { font-weight: 600; }
+.more dd { margin-top: 4px; color: var(--dim); }
+kbd { padding: 1px 6px; border: 1px solid color-mix(in oklab, currentColor 35%, transparent); border-radius: 5px; font-size: .84em; white-space: nowrap; }
+
+.install { margin-top: 112px; padding: 72px 0; background: var(--panel); border-block: 1px solid var(--line); }
+.install ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 26px; margin-top: 30px; padding-left: 1.4em; max-width: 760px; }
+.tested { margin-top: 8px; color: var(--dim); }
+.install li::marker { font-weight: 600; }
+.install li { padding-left: 8px; }
+.cmd { display: flex; align-items: stretch; margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); overflow: hidden; }
+.cmd code { flex: 1; min-width: 0; padding: 13px 16px; font-size: .95rem; overflow-x: auto; white-space: nowrap; }
+.cmd button { flex: none; min-width: 84px; padding: 0 16px; border: 0; border-left: 1px solid var(--line); background: none; color: inherit; font: inherit; font-weight: 500; cursor: pointer; }
+.cmd button:hover { background: color-mix(in oklab, var(--ink) 8%, transparent); }
+.cmd button:focus-visible { outline-offset: -3px; }
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 30px 56px; margin-top: 48px; }
+.notes h3 { font-size: 1.05rem; font-weight: 600; }
+.notes p { margin-top: 6px; color: var(--dim); }
+.notes code { font-size: .88em; overflow-wrap: anywhere; color: var(--ink); }
+
+footer { padding: 44px 0 60px; }
+
+@media (max-width: 860px) {
+  .hero { grid-template-columns: minmax(0, 1fr); padding: 20px 0 56px; }
+  .feature { grid-template-columns: minmax(0, 1fr); padding-top: 76px; }
+  .more { padding-top: 76px; }
+  .install { margin-top: 80px; padding: 56px 0; }
+  .finder ul { height: 262px; }
+  .shot-main { overflow: hidden; border-radius: 12px; }
+  .shot-main img { width: 760px; max-width: none; }
+}
+@media (max-width: 480px) {
+  .finder .addr { display: none; }
+  .finder .opens { font-size: .85rem; }
+  .cmd { flex-direction: column; }
+  .cmd code { flex: none; padding: 13px 12px; font-size: .8rem; white-space: normal; }
+  .cmd button { padding: 10px; border-left: 0; border-top: 1px solid var(--line); }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } body { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="brand"><img src="icon.png" alt="" width="32" height="32">ShellPortal</header>
+  <main>
+    <section class="hero">
+      <div>
+        <h1>Every client's servers, one shortcut away</h1>
+        <p class="lead">ShellPortal is an SSH terminal for Ubuntu. Save each server under its client, press <kbd>Ctrl+P</kbd>, type a few letters and connect.</p>
+        <a class="button" href="shellportal.deb" download>Download for Ubuntu</a>
+        <p class="facts">Version <!--version-->1.1.7<!--/version-->, <!--size-->94 MB<!--/size-->, for 64-bit Intel and AMD. <a href="#install">How to install</a></p>
+      </div>
+      <div class="finder">
+        <label for="q">Try it: a name, a client or an address</label>
+        <input id="q" type="text" role="combobox" aria-expanded="true" aria-controls="hosts" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="db">
+        <ul id="hosts" role="listbox" aria-label="Sample servers"></ul>
+        <div class="opens">Opens as <div class="tab" id="tab" aria-live="polite">DB (17) <span>Harbour Clinic</span></div></div>
+      </div>
+    </section>
+
+    <figure>
+      <div class="shot-main"><img src="main.webp" width="1920" height="900" alt="ShellPortal connected to a web server, with a terminal on the left and the server's files on the right"></div>
+      <figcaption>Files open beside the terminal. Each tab shows the server, the last number of its address and the client, and the window takes on the colour you gave that server, so you always know where you are.</figcaption>
+    </figure>
+
+    <section class="feature">
+      <div>
+        <h2>Saved passwords that keep up</h2>
+        <p>ShellPortal uses a server's saved password to log in and to answer <code>sudo</code>. If the server turns it down, you can update it on the spot and carry on.</p>
+        <p>Passwords stay on your computer, encrypted with your system keyring.</p>
+      </div>
+      <img src="sudo.webp" width="1170" height="450" loading="lazy" alt="A message saying sudo did not accept the saved password, with an Update password button">
+    </section>
+
+    <section class="feature">
+      <div>
+        <h2>Looks the way you want</h2>
+        <p>Choose from 17 light and dark themes, import one, or make your own. Pick the accent colour and the terminal font too.</p>
+      </div>
+      <img src="themes.webp" width="1680" height="930" loading="lazy" alt="The theme settings open beside a terminal in a light theme">
+    </section>
+
+    <section class="feature">
+      <div>
+        <h2>Your own wallpapers</h2>
+        <p>Add your pictures and switch between them with a click. Set how strongly they show behind the text, blur them, or let your desktop show through the window instead.</p>
+      </div>
+      <img src="wall-pick.webp" width="1680" height="1020" loading="lazy" alt="A sunset wallpaper behind a terminal, with the wallpaper collection open in Settings">
+      <div class="pair">
+        <img src="wall-aurora.webp" width="1350" height="840" loading="lazy" alt="A terminal with a northern lights wallpaper">
+        <img src="wall-tide.webp" width="1350" height="840" loading="lazy" alt="A terminal with a blue sea wallpaper">
+      </div>
+    </section>
+
+    <section class="more">
+      <h2>Also in the app</h2>
+      <dl>
+        <div><dt>Automatic reconnect</dt><dd>Dropped connections come back by themselves, or press <kbd>Ctrl+Shift+R</kbd>.</dd></div>
+        <div><dt>Quick commands</dt><dd>95 common Linux admin commands. Each one shows what will run and where, and asks first.</dd></div>
+        <div><dt>Port forwarding and jump hosts</dt><dd>Reach services and servers that are not open to the internet.</dd></div>
+        <div><dt>SSH keys</dt><dd>Set one default key for every server, or a different key where you need it.</dd></div>
+        <div><dt>Split panes</dt><dd>Work on several servers in one window, side by side or stacked.</dd></div>
+        <div><dt>Import</dt><dd>Bring in the servers you already have in <code>~/.ssh/config</code>.</dd></div>
+      </dl>
+    </section>
+  </main>
+</div>
+
+<section class="install" id="install">
+  <div class="wrap">
+    <h2>Install on Ubuntu</h2>
+    <p class="tested">Tested on Ubuntu 24.04.</p>
+    <ol>
+      <li><a href="shellportal.deb" download>Download shellportal.deb</a>.</li>
+      <li>Open a terminal in the folder you saved it to. For most people that is Downloads:
+        <div class="cmd"><code>cd ~/Downloads</code><button type="button">Copy</button></div></li>
+      <li>Install it, then open ShellPortal from your apps:
+        <div class="cmd"><code>sudo apt install ./shellportal.deb</code><button type="button">Copy</button></div></li>
+    </ol>
+    <div class="notes">
+      <div><h3>Update</h3><p>Quit ShellPortal and install the newer file the same way. Your servers and settings are kept.</p></div>
+      <div><h3>Remove</h3><p>Run <code>sudo apt remove shellportal</code></p></div>
+      <div><h3>Check your download</h3><p>Run <code>sha256sum shellportal.deb</code> and compare the result with <code><!--sha-->d31325d841998542672c807db0bcc513f6fdac77ef64ad5f7308cdb038b05b8b<!--/sha--></code></p></div>
+    </div>
+  </div>
+</section>
+
+<footer><div class="wrap">Made by Abijith Madhav A. Questions or problems: <a href="mailto:code.jithuze@gmail.com">code.jithuze@gmail.com</a></div></footer>
+
+<script>
+// Sample servers with addresses reserved for documentation.
+const HOSTS = [
+  ['Web', 'Harbour Clinic', 'deploy@192.0.2.10', 'green'], ['DB', 'Harbour Clinic', 'deploy@192.0.2.17', 'green'],
+  ['App 1', 'Fernhill Foods', 'admin@198.51.100.21', 'violet'], ['App 2', 'Fernhill Foods', 'admin@198.51.100.22', 'violet'],
+  ['DB', 'Fernhill Foods', 'admin@198.51.100.30', 'violet'], ['Proxy', 'Kite Logistics', 'ubuntu@203.0.113.5', 'blue'],
+  ['Files', 'Kite Logistics', 'ubuntu@203.0.113.12', 'blue'],
+];
+const input = document.getElementById('q'), list = document.getElementById('hosts'), tab = document.getElementById('tab');
+const make = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+let shown = [], at = 0;
+
+function choose(i) {
+  at = i;
+  [...list.children].forEach((li, n) => li.setAttribute('aria-selected', String(n === i)));
+  const [name, client, addr, colour] = shown[i];
+  input.setAttribute('aria-activedescendant', `host-${i}`);
+  document.body.dataset.client = colour;
+  tab.replaceChildren(`${name} (${addr.split('.').pop()}) `, make('span', '', client));
+}
+
+function draw(first = 0) {
+  const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+  shown = HOSTS.filter((h) => words.every((w) => h.slice(0, 3).join(' ').toLowerCase().includes(w)));
+  list.replaceChildren(...shown.map(([name, client, addr, colour], i) => {
+    const li = make('li', `c-${colour}`, '');
+    li.id = `host-${i}`;
+    li.setAttribute('role', 'option');
+    li.append(make('span', 'dot', ''), name, make('span', 'tag', client), make('span', 'addr', addr));
+    li.addEventListener('pointermove', () => { if (at !== i) choose(i); });
+    li.addEventListener('click', () => choose(i));
+    return li;
+  }));
+  if (shown.length) return choose(first);
+  input.removeAttribute('aria-activedescendant');
+  list.append(make('li', 'none', 'No server matches. Try "db" or "kite".'));
+}
+
+input.addEventListener('input', () => draw());
+input.addEventListener('keydown', (e) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (!step || !shown.length) return;
+  e.preventDefault();
+  choose((at + step + shown.length) % shown.length);
+  const li = list.children[at];
+  if (li.offsetTop < list.offsetTop + list.scrollTop || li.offsetTop + li.offsetHeight > list.offsetTop + list.scrollTop + list.clientHeight) list.scrollTop = li.offsetTop - list.offsetTop - 8;
+});
+draw(1);
+
+for (const button of document.querySelectorAll('.cmd button')) {
+  button.addEventListener('click', async () => {
+    const code = button.previousElementSibling;
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      button.textContent = 'Copied';
+      setTimeout(() => { button.textContent = 'Copy'; }, 1600);
+    } catch {
+      getSelection().selectAllChildren(code); // no clipboard access: leave it selected to copy by hand
+    }
+  });
+}
+</script>
+</body>
+</html>
